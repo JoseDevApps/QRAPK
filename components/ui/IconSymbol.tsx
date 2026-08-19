@@ -1,39 +1,47 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { SymbolWeight } from 'expo-symbols';
-import React from 'react';
-import { OpaqueColorValue, StyleProp, ViewStyle } from 'react-native';
+import type { ComponentProps } from 'react';
+import type { OpaqueColorValue, StyleProp, TextStyle } from 'react-native';
 
-// Mapping SF Symbol-style names to MaterialIcons
+type MaterialIconName = ComponentProps<typeof MaterialIcons>['name'];
+
+/**
+ * SF Symbol names mapped onto their closest Material icon.
+ *
+ * The keys are real SF Symbols so `IconSymbol.ios.tsx` can render them natively;
+ * every other platform falls back to the Material glyph named here.
+ */
 const MAPPING = {
-  // Load screen icon
+  // Tab bar
   'tray.and.arrow.down.fill': 'cloud-download',
-
-  // Scan screen icon
   'qrcode.viewfinder': 'qr-code-scanner',
-
-  // Report screen icon
   'doc.plaintext': 'description',
 
-  // Additional mappings if needed
+  // Actions
+  'doc.badge.plus': 'note-add',
+  'questionmark.circle': 'help-outline',
+  trash: 'delete-outline',
+  'square.and.arrow.up': 'share',
+  'arrow.clockwise': 'refresh',
+  'camera.fill': 'photo-camera',
+  'bolt.fill': 'flash-on',
+  'bolt.slash.fill': 'flash-off',
+
+  // Status
+  'checkmark.circle.fill': 'check-circle',
+  'xmark.circle.fill': 'cancel',
+  'exclamationmark.triangle.fill': 'warning',
   'chevron.right': 'chevron-right',
-  'house.fill': 'home',
-  'paperplane.fill': 'send',
-} as const;
+} as const satisfies Record<string, MaterialIconName>;
 
 export type IconSymbolName = keyof typeof MAPPING;
 
-export function IconSymbol({
-  name,
-  size = 24,
-  color,
-  style,
-  weight,
-}: {
+type Props = {
   name: IconSymbolName;
   size?: number;
   color: string | OpaqueColorValue;
-  style?: StyleProp<ViewStyle>;
-  weight?: SymbolWeight;
-}) {
+  style?: StyleProp<TextStyle>;
+};
+
+export function IconSymbol({ name, size = 24, color, style }: Props) {
   return <MaterialIcons name={MAPPING[name]} size={size} color={color} style={style} />;
 }

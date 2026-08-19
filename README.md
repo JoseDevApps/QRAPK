@@ -1,50 +1,98 @@
-# Welcome to your Expo app 👋
+# QRPass
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+App de control de acceso: carga una lista de invitados desde Excel o CSV, escanea
+los códigos QR de los pases en la puerta y exporta el reporte del evento.
 
-## Get started
+Funciona sin conexión: la lista y el historial de escaneos se guardan en el
+dispositivo, así que se puede cerrar la app y continuar más tarde.
 
-1. Install dependencies
+## Requisitos de la plataforma
 
-   ```bash
-   npm install
-   ```
+| | |
+|---|---|
+| Expo SDK | 54 (React Native 0.81, React 19) |
+| Android `compileSdk` / `targetSdk` | **36 (Android 16)** |
+| Android `minSdk` | 24 (Android 7.0) |
+| Arquitectura | New Architecture (Fabric + TurboModules) |
 
-2. Start the app
+Los niveles de API se declaran en `app.json`, en el plugin `expo-build-properties`.
+Al ejecutar `npx expo prebuild` se propagan a `android/gradle.properties`, de donde
+los toma `android/app/build.gradle`.
 
-   ```bash
-    npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Desarrollo
 
 ```bash
-npm run reset-project
+npm install
+npm run android      # compila e instala en un dispositivo o emulador
+npm start            # solo el servidor de Metro
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+Comprobaciones:
 
-## Learn more
+```bash
+npm run typecheck    # tsc --noEmit
+npm run lint         # eslint
+npm test             # jest
+npm run doctor       # expo-doctor
+```
 
-To learn more about developing your project with Expo, look at the following resources:
+Tras cambiar la configuración nativa en `app.json`, regenera la carpeta `android/`:
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+```bash
+npm run prebuild
+```
 
-## Join the community
+## Compilar el APK
 
-Join our community of developers creating universal apps.
+Con EAS (recomendado, gestiona la firma):
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+```bash
+npx eas build -p android --profile preview          # APK interno
+npx eas build -p android --profile production       # AAB para Play Store
+npx eas build -p android --profile production-apk   # APK firmado de release
+```
+
+En local, con el Android SDK instalado:
+
+```bash
+cd android && ./gradlew assembleRelease
+```
+
+> El perfil de release de Gradle usa el `debug.keystore` de la plantilla de Expo.
+> Sirve para pruebas, pero un APK distribuible debe firmarse con tu propio
+> keystore; EAS lo hace por ti en los perfiles de arriba.
+
+## Formato del archivo de invitados
+
+`.xlsx`, `.xls` o `.csv`, una fila por invitado. Se lee la primera hoja.
+
+| Columna | Obligatoria | Descripción |
+|---|---|---|
+| `QRCode` | Sí | El código impreso en el pase. Se compara sin espacios sobrantes. |
+| `Status` | Sí | `available` para un pase sin usar. La app lo cambia a `scanned`. |
+| `QR ID` | No | Identificador legible que se muestra al escanear. |
+
+Cualquier otra columna se conserva y reaparece en el reporte exportado.
+
+Al escanear, cada pase cae en uno de tres resultados:
+
+- **APPROVED** — está en la lista y no se había usado; queda marcado como `scanned`.
+- **ALREADY USED** — ya se había escaneado; se registra en la lista de duplicados
+  junto con la hora del primer escaneo.
+- **DENIED** — el código no está en la lista.
+
+## Estructura
+
+```
+app/                  Rutas de expo-router
+  (tabs)/index.tsx      Load   – elegir y validar el archivo
+  (tabs)/scan.tsx       Scan   – cámara y resultado del escaneo
+  (tabs)/report.tsx     Report – resumen, duplicados y exportación
+components/ui/        Botón, barra de progreso e iconos compartidos
+constants/Theme.ts    Colores, espaciados y tipografía
+contexts/             Estado de la lista de invitados y lógica de escaneo
+__tests__/            Pruebas de la lógica de escaneo y persistencia
+```
+
+La decisión de aprobar, denegar o marcar un duplicado vive en `registerScan`
+(`contexts/FileDataContext.tsx`), separada de la UI y cubierta por pruebas.

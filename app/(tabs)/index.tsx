@@ -1,297 +1,331 @@
-import { useFocusEffect } from '@react-navigation/native';
-import React, { useCallback, useState } from 'react';
-import { Modal, Image, StyleSheet, Platform, Button, Alert, View, Dimensions, TouchableOpacity, Text } from 'react-native';
-import * as SplashScreen from 'expo-splash-screen';
 import * as DocumentPicker from 'expo-document-picker';
-import * as FileSystem from 'expo-file-system';
-import XLSX from 'xlsx';
+import { File } from 'expo-file-system';
 import { useRouter } from 'expo-router';
-import { ThemedText } from '@/components/ThemedText';
-import { ThemedView } from '@/components/ThemedView';
-import { useFileData } from '@/contexts/FileDataContext';
-import { useFonts } from 'expo-font';
+import { useCallback, useState } from 'react';
+import {
+  Alert,
+  Image,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as XLSX from 'xlsx';
 
-const { height, width } = Dimensions.get('window');
+import { IconSymbol } from '@/components/ui/IconSymbol';
+import { PrimaryButton } from '@/components/ui/PrimaryButton';
+import { Colors, FontSizes, Fonts, Radius, Spacing } from '@/constants/Theme';
+import { normalizeCode, useFileData, type GuestRow } from '@/contexts/FileDataContext';
 
-export default function HomeScreen() {
-  const [fontsLoaded] = useFonts({
-    ProtestStrike: require('@/assets/fonts/ProtestStrike-Regular.ttf'),
+/** Columns the spreadsheet must provide for the scanner to work. */
+const REQUIRED_COLUMNS = ['QRCode', 'Status'] as const;
+
+const ACCEPTED_TYPES = [
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', // .xlsx
+  'application/vnd.ms-excel', // .xls
+  'text/csv',
+  'text/comma-separated-values',
+];
+
+type ParseError = { title: string; detail: string };
+
+/** Reads the picked file and returns its rows, or an explanation of what is wrong. */
+async function readGuestList(uri: string): Promise<GuestRow[] | ParseError> {
+  // `bytes()` hands us the raw file, so no base64 round-trip through `atob` is
+  // needed and large lists no longer triple their memory footprint while loading.
+  const bytes = await new File(uri).bytes();
+  const workbook = XLSX.read(bytes, { type: 'array' });
+
+  const sheetName = workbook.SheetNames[0];
+  if (!sheetName) {
+    return { title: 'Empty file', detail: 'The file does not contain any sheet.' };
+  }
+
+  const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(workbook.Sheets[sheetName], {
+    defval: '',
   });
 
-  useFocusEffect(
-    useCallback(() => {
-      const prepare = async () => {
-        if (fontsLoaded) {
-          await SplashScreen.hideAsync();
-        }
-      };
-      prepare();
-    }, [fontsLoaded])
-  );
+  if (rows.length === 0) {
+    return {
+      title: 'No rows found',
+      detail: `Sheet "${sheetName}" has a header but no data rows.`,
+    };
+  }
 
-  const { setFileData, clearFileData } = useFileData();
+  const headers = Object.keys(rows[0]);
+  const missing = REQUIRED_COLUMNS.filter((column) => !headers.includes(column));
+  if (missing.length > 0) {
+    return {
+      title: 'Missing columns',
+      detail: `Add ${missing.join(' and ')} to your sheet. Found: ${headers.join(', ') || '(none)'}.`,
+    };
+  }
+
+  const usable = rows.filter((row) => normalizeCode(row.QRCode) !== '');
+  if (usable.length === 0) {
+    return { title: 'No QR codes', detail: 'Every row has an empty QRCode cell.' };
+  }
+
+  return usable.map((row) => ({
+    ...row,
+    QRCode: normalizeCode(row.QRCode),
+    Status: String(row.Status ?? '').trim() || 'available',
+  })) as GuestRow[];
+}
+
+export default function LoadScreen() {
   const router = useRouter();
-  const [modalVisible, setModalVisible] = useState(false);
-  const [messageModal, setMessageModal] = useState<string | null>(null);
-  const [modalMessageType, setModalMessageType] = useState<'error' | 'success'>('error');
+  const insets = useSafeAreaInsets();
+  const { stats, isHydrated, setFileData, clearFileData } = useFileData();
 
-  if (!fontsLoaded) return null;
+  const [isLoading, setIsLoading] = useState(false);
+  const [helpVisible, setHelpVisible] = useState(false);
+  const [error, setError] = useState<ParseError | null>(null);
 
-  const pickExcelFile = async () => {
+  const pickGuestList = useCallback(async () => {
+    setError(null);
     try {
       const result = await DocumentPicker.getDocumentAsync({
-        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        type: ACCEPTED_TYPES,
+        copyToCacheDirectory: true,
       });
 
-      if (result.type === 'cancel') return;
+      // SDK 49 renamed this field; the old `result.type === 'cancel'` check
+      // silently fell through and crashed on `result.assets[0]`.
+      if (result.canceled) return;
 
-      const uri = result.assets[0].uri;
-      const base64 = await FileSystem.readAsStringAsync(uri, {
-        encoding: FileSystem.EncodingType.Base64,
-      });
+      const asset = result.assets[0];
+      if (!asset) return;
 
-      const bytes = base64ToUint8Array(base64);
-      const workbook = XLSX.read(bytes, { type: 'array' });
-      const sheetName = workbook.SheetNames[0];
-      const worksheet = workbook.Sheets[sheetName];
-      const jsonData = XLSX.utils.sheet_to_json(worksheet);
+      setIsLoading(true);
+      const parsed = await readGuestList(asset.uri);
 
-      const requiredColumns = ['QRCode', 'Status'];
-      const firstRow = jsonData[0] || {};
-      const missingColumns = requiredColumns.filter(col => !(col in firstRow));
-
-      if (missingColumns.length > 0) {
-        setModalMessageType('error');
-        setMessageModal(`The following required columns are missing: ${missingColumns.join(', ')}`);
-        setModalVisible(true);
+      if (!Array.isArray(parsed)) {
+        setError(parsed);
         return;
       }
 
-      setFileData(jsonData);
-      Alert.alert('Data loaded successfully');
-      router.push('/explore');
-    } catch (error) {
-      console.error(error);
-      setModalMessageType('error');
-      setMessageModal('Retry loading Excel in the correct format');
-      setModalVisible(true);
+      setFileData(parsed);
+      router.push('/scan');
+    } catch (cause) {
+      console.warn('QRPass: could not read the guest list', cause);
+      setError({
+        title: 'Could not read the file',
+        detail: 'Make sure it is a valid .xlsx, .xls or .csv file and try again.',
+      });
+    } finally {
+      setIsLoading(false);
     }
-  };
+  }, [router, setFileData]);
 
-  const base64ToUint8Array = (base64: string): Uint8Array => {
-    const binaryString = atob(base64);
-    const len = binaryString.length;
-    const bytes = new Uint8Array(len);
-    for (let i = 0; i < len; i++) {
-      bytes[i] = binaryString.charCodeAt(i);
-    }
-    return bytes;
-  };
+  const confirmClear = useCallback(() => {
+    Alert.alert(
+      'Clear loaded data?',
+      `This deletes the guest list (${stats.total} rows) and the scan history from this device.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Clear', style: 'destructive', onPress: () => void clearFileData() },
+      ],
+    );
+  }, [clearFileData, stats.total]);
+
+  const hasData = stats.total > 0;
 
   return (
-    <View style={styles.container} >
-      {/* Title */}
-      <View style={styles.title}>
-        <ThemedView style={styles.titleContainer}>
-          <Image source={require('@/assets/images/qr-logo.jpeg')} style={styles.logo} />
-          <ThemedText style={styles.titleContainer1} type="title">QR</ThemedText>
-          <ThemedText style={styles.titleContainer2} type="title"> Pass</ThemedText>
-        </ThemedView>
-      </View>
-
-      {/* Buttons */}
-      <View style={styles.body}>
-        <ThemedView style={styles.stepContainer1}>
-          <TouchableOpacity style={styles.customButton} onPress={pickExcelFile}>
-            <Text style={styles.buttonText}>Load Excel File</Text>
-          </TouchableOpacity>
-        </ThemedView>
-
-        <ThemedView style={styles.stepContainer2}>
-          <TouchableOpacity style={styles.customButton} onPress={() => setModalVisible(true)}>
-            <Text style={styles.buttonTextM}>Need Help?</Text>
-          </TouchableOpacity>
-         
-        </ThemedView>
-        <ThemedView style={styles.stepContainer2}>
-        <TouchableOpacity
-          style={styles.customButton}
-          onPress={() => {
-            Alert.alert(
-              'Confirm',
-              'Are you sure you want to clear all loaded data?',
-              [
-                { text: 'Cancel', style: 'cancel' },
-                { text: 'Yes, Clear', style: 'destructive', onPress: clearFileData },
-              ]
-            );
-          }}
-        >
-          <Text style={styles.buttonText}>Clear Data</Text>
-        </TouchableOpacity>
-        </ThemedView>
-      </View>
-
-      {/* Modal */}
-      <Modal
-        animationType="slide"
-        transparent={true}
-        visible={modalVisible}
-        onRequestClose={() => {
-          setModalVisible(false);
-          setMessageModal(null);
-        }}
+    <View style={[styles.screen, { paddingTop: insets.top }]}>
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + Spacing.xxl }]}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContainer}>
-            <Text style={styles.modalText}>
-              {messageModal ?? 'Please upload an .xlsx file with "QRCode" and "Status" columns.'}
-            </Text>
-            <TouchableOpacity
-              style={styles.modalCloseButton}
-              onPress={() => {
-                setModalVisible(false);
-                setMessageModal(null);
-              }}
-            >
-              <Text style={styles.buttonText}>Close</Text>
-            </TouchableOpacity>
-          </View>
+        <View style={styles.header}>
+          <Image
+            source={require('@/assets/images/qr-logo.jpeg')}
+            style={styles.logo}
+            accessibilityIgnoresInvertColors
+          />
+          <Text style={styles.wordmark}>
+            QR<Text style={styles.wordmarkAccent}> Pass</Text>
+          </Text>
         </View>
-      </Modal>
+
+        <View
+          style={styles.statusCard}
+          accessibilityRole="summary"
+          accessibilityLabel={
+            hasData
+              ? `${stats.total} guests loaded, ${stats.scanned} already scanned`
+              : 'No guest list loaded'
+          }
+        >
+          {!isHydrated ? (
+            <Text style={styles.statusHint}>Restoring your last session…</Text>
+          ) : hasData ? (
+            <>
+              <Text style={styles.statusTitle}>Guest list ready</Text>
+              <View style={styles.statusRow}>
+                <Stat label="Guests" value={stats.total} />
+                <Stat label="Scanned" value={stats.scanned} tint={Colors.approved} />
+                <Stat label="Pending" value={stats.pending} tint={Colors.brand} />
+              </View>
+            </>
+          ) : (
+            <>
+              <Text style={styles.statusTitle}>No guest list yet</Text>
+              <Text style={styles.statusHint}>
+                Load a spreadsheet with a QRCode and a Status column to start scanning.
+              </Text>
+            </>
+          )}
+        </View>
+
+        <View style={styles.actions}>
+          <PrimaryButton
+            label={hasData ? 'Load another file' : 'Load guest list'}
+            icon="doc.badge.plus"
+            onPress={pickGuestList}
+            loading={isLoading}
+            accessibilityHint="Opens the file picker to choose an Excel or CSV file"
+          />
+          {hasData && (
+            <PrimaryButton
+              label="Go to scanner"
+              icon="qrcode.viewfinder"
+              variant="secondary"
+              onPress={() => router.push('/scan')}
+            />
+          )}
+          <PrimaryButton
+            label="Need help?"
+            icon="questionmark.circle"
+            variant="secondary"
+            onPress={() => setHelpVisible(true)}
+          />
+          <PrimaryButton
+            label="Clear data"
+            icon="trash"
+            variant="danger"
+            disabled={!hasData}
+            onPress={confirmClear}
+          />
+        </View>
+
+        {error && (
+          <View style={styles.errorCard} accessibilityRole="alert">
+            <IconSymbol name="exclamationmark.triangle.fill" size={20} color={Colors.denied} />
+            <View style={styles.errorBody}>
+              <Text style={styles.errorTitle}>{error.title}</Text>
+              <Text style={styles.errorDetail}>{error.detail}</Text>
+            </View>
+          </View>
+        )}
+      </ScrollView>
+
+      <HelpModal visible={helpVisible} onClose={() => setHelpVisible(false)} />
     </View>
   );
 }
 
+function Stat({ label, value, tint = Colors.text }: { label: string; value: number; tint?: string }) {
+  return (
+    <View style={styles.stat}>
+      <Text style={[styles.statValue, { color: tint }]}>{value}</Text>
+      <Text style={styles.statLabel}>{label}</Text>
+    </View>
+  );
+}
+
+function HelpModal({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
+      <Pressable style={styles.modalOverlay} onPress={onClose} accessibilityLabel="Close help">
+        <Pressable style={styles.modalCard} onPress={(event) => event.stopPropagation()}>
+          <Text style={styles.modalTitle}>How it works</Text>
+          <Text style={styles.modalBody}>
+            1. Prepare an .xlsx, .xls or .csv file with one row per guest.{'\n\n'}
+            2. It must contain a <Text style={styles.code}>QRCode</Text> column with the code
+            printed on each pass, and a <Text style={styles.code}>Status</Text> column set to
+            <Text style={styles.code}> available</Text>.{'\n\n'}
+            3. An optional <Text style={styles.code}>QR ID</Text> column is shown on screen when a
+            pass is scanned, so staff can recognise the guest.{'\n\n'}
+            4. Scans are saved on the device as you go, so you can close the app and continue later.
+            Export the result from the Report tab.
+          </Text>
+          <PrimaryButton label="Got it" onPress={onClose} />
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: 'black',
-    paddingTop: height * 0.1,
-    
+  screen: { flex: 1, backgroundColor: Colors.background },
+  content: { paddingHorizontal: Spacing.lg, paddingTop: Spacing.xl, gap: Spacing.lg },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.sm },
+  logo: { width: 40, height: 40, resizeMode: 'contain' },
+  wordmark: {
+    fontFamily: Fonts.display,
+    fontSize: FontSizes.hero,
+    color: Colors.text,
   },
-  body: {
-    flex: 0.75,
-    paddingLeft: width * 0.1,
-    paddingRight: width * 0.1,
-    justifyContent: 'center',
-  },
-  title: {
-    flex: 0.1,
-    flexDirection: 'column',
-    paddingTop: height * 0.05,
-    alignItems: 'center',
-    
-  },
-  titleContainer: {
-    backgroundColor: 'black',
-    flexDirection: 'row',
+  wordmarkAccent: { color: Colors.brand },
 
+  statusCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: Spacing.lg,
+    gap: Spacing.md,
   },
-  titleContainerHelp: {
-    backgroundColor: 'black',
-    flexDirection: 'row',
-    justifyContent: 'center',
+  statusTitle: {
+    fontFamily: Fonts.display,
+    fontSize: FontSizes.title,
+    color: Colors.text,
+  },
+  statusHint: { fontSize: FontSizes.body, color: Colors.textMuted, lineHeight: 22 },
+  statusRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  stat: { alignItems: 'center', flex: 1 },
+  statValue: { fontFamily: Fonts.display, fontSize: FontSizes.display },
+  statLabel: { fontSize: FontSizes.caption, color: Colors.textMuted, marginTop: Spacing.xs },
 
+  actions: { gap: Spacing.md },
+
+  errorCard: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    backgroundColor: Colors.surfaceAlt,
+    borderColor: Colors.denied,
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    padding: Spacing.md,
   },
-  titleContainer1: {
-    backgroundColor:'black',
-    color: "#FFFFFF",
-    fontFamily: 'SpaceMono',
-  },
-  titleContainer2: {
-    color: "#009FE3",
-    fontFamily: 'SpaceMono',
-  },
-  helptext: {
-    fontFamily: 'ProtestStrike',
-    color: '#009FE3',
-    fontSize: 20,
-  },
-  stepContainer: {
-    gap: 8,
-    marginBottom: height * 0.1,
-    alignItems: 'center',
-    backgroundColor:'black',
-  },
-  stepContainer1: {
-    gap: 8,
-    marginBottom: height * 0.1,
-    alignItems: 'center',
-    backgroundColor:'#000000'
-  },
-  stepContainer2: {
-    marginTop: height * 0.1,
-    marginBlockEnd: -height*0.1,
-    alignItems: 'center',
-    backgroundColor:'#000000'
-  },
-  
-  subtitle: {
-    fontFamily: 'ProtestStrike',
-    fontSize: 18,
-    color: 'white',
-    fontWeight: 'bold',
-  },
-  loadedData: {
-    fontFamily: 'ProtestStrike',
-    fontSize: 14,
-    color: '#cccccc',
-  },
-  customButton: {
-    padding: 10,
-    borderRadius: 5,
-    alignItems: 'center',
-    backgroundColor:'#000000',
-  },
-  buttonText: {
-    fontFamily: 'ProtestStrike-Regular',
-    color: '#009FE3',
-    fontSize: 24,
-    fontWeight: 'bold',
-    backgroundColor:'#000000',
-  },
-  buttonTextM: {
-    fontFamily: 'ProtestStrike-Regular',
-    color: '#009FE3',
-    fontSize: 20,
-    fontWeight: 'bold',
-    backgroundColor:'#000000',
-  },
-  logo: {
-    marginTop: -3,
-    width: 35, // adjust as needed
-    height: 35,
-    resizeMode: 'contain',
-    marginRight: 10,
-  },
+  errorBody: { flex: 1, gap: Spacing.xs },
+  errorTitle: { fontFamily: Fonts.display, fontSize: FontSizes.subtitle, color: Colors.denied },
+  errorDetail: { fontSize: FontSizes.body, color: Colors.textMuted, lineHeight: 20 },
+
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: 'rgba(0,0,0,0.75)',
     justifyContent: 'center',
-    alignItems: 'center',
+    padding: Spacing.lg,
   },
-  modalContainer: {
-    width: '80%',
-    backgroundColor: '#000000',
-    borderRadius: 10,
-    padding: 20,
-    alignItems: 'center',
+  modalCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: Radius.lg,
     borderWidth: 1,
-    borderColor: '#009FE3',
+    borderColor: Colors.border,
+    padding: Spacing.lg,
+    gap: Spacing.md,
   },
-  modalText: {
-    fontFamily: 'ProtestStrike-Regular',
-    fontSize: 18,
-    color: '#fff',
-    marginBottom: 20,
-    textAlign: 'center',
-  },
-  modalCloseButton: {
-    padding: 10,
-    borderRadius: 5,
-    backgroundColor: '#000',
-    borderColor: '#009FE3',
-    borderWidth: 1,
-  },
+  modalTitle: { fontFamily: Fonts.display, fontSize: FontSizes.title, color: Colors.brand },
+  modalBody: { fontSize: FontSizes.body, color: Colors.text, lineHeight: 22 },
+  code: { color: Colors.brand, fontFamily: Fonts.display },
 });

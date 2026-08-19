@@ -2,22 +2,43 @@
   "expo": {
     "name": "QRPass",
     "slug": "QRPass",
-    "version": "2.0.0",
+    "version": "2.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/adaptive-icon.png",
-    "scheme": "QRPass",
-    "userInterfaceStyle": "automatic",
+    "scheme": [
+      "qrpass",
+      "myapp",
+      "com.lionhard.myapp"
+    ],
+    "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.lionhard.myapp",
+      "infoPlist": {
+        "NSCameraUsageDescription": "QRPass uses the camera to scan the QR codes of your guest list."
+      }
     },
     "android": {
-      "permissions": ["CAMERA"],
+      "package": "com.lionhard.myapp",
+      "versionCode": 2,
+      "edgeToEdgeEnabled": true,
+      "predictiveBackGestureEnabled": true,
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.VIBRATE"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/QRPass.png",
         "backgroundColor": "#ffffff"
-      },
-      "package": "com.lionhard.myapp"
+      }
     },
     "web": {
       "bundler": "metro",
@@ -27,28 +48,52 @@
     "plugins": [
       "expo-router",
       [
+        "expo-build-properties",
+        {
+          "android": {
+            "compileSdkVersion": 36,
+            "targetSdkVersion": 36,
+            "minSdkVersion": 24,
+            "buildToolsVersion": "36.0.0",
+            "enableProguardInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true
+          },
+          "ios": {
+            "deploymentTarget": "15.1"
+          }
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "QRPass uses the camera to scan the QR codes of your guest list.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#ffffff"
+          "backgroundColor": "#000000"
         }
       ],
       [
         "expo-font",
         {
-          "fonts": ["./assets/fonts/ProtestStrike-Regular.ttf"]
+          "fonts": [
+            "./assets/fonts/ProtestStrike-Regular.ttf"
+          ]
         }
-      ]
+      ],
+      "expo-audio"
     ],
     "experiments": {
       "typedRoutes": true
     },
     "extra": {
-      "router": {
-        "origin": false
-      },
+      "router": {},
       "eas": {
         "projectId": "c45f8899-2af1-4e8a-ab90-ac83bcd292fc"
       }
