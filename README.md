@@ -68,11 +68,17 @@ cd android && ./gradlew assembleRelease
 
 | Columna | Obligatoria | Descripción |
 |---|---|---|
-| `QRCode` | Sí | El código impreso en el pase. Se compara sin espacios sobrantes. |
-| `Status` | Sí | `available` para un pase sin usar. La app lo cambia a `scanned`. |
-| `QR ID` | No | Identificador legible que se muestra al escanear. |
+| `code` | Sí | El código impreso en el pase. Se compara sin espacios sobrantes. |
+| `status` | Sí | `available` para un pase sin usar. La app lo cambia a `scanned`. |
+| `id` | No | Identificador legible que se muestra al escanear. |
 
+Los nombres de columna no distinguen mayúsculas: `Code`, `CODE` y `code` valen igual.
 Cualquier otra columna se conserva y reaparece en el reporte exportado.
+
+> **Cambio en 3.0.** Antes las columnas se llamaban `QRCode`, `Status` y `QR ID`. Los
+> archivos con los nombres antiguos ya no se cargan, pero una lista que quedó guardada
+> en el teléfono con una versión anterior se convierte sola al abrir la app, así que un
+> evento a medias no pierde los ingresos ya registrados.
 
 Al escanear, cada pase cae en uno de tres resultados:
 
@@ -90,9 +96,11 @@ app/                  Rutas de expo-router
   (tabs)/report.tsx     Report – resumen, duplicados y exportación
 components/ui/        Botón, barra de progreso e iconos compartidos
 constants/Theme.ts    Colores, espaciados y tipografía
-contexts/             Estado de la lista de invitados y lógica de escaneo
-__tests__/            Pruebas de la lógica de escaneo y persistencia
+lib/guest.ts          Modelo de datos y reglas puras (índice, stats, migración)
+lib/guestList.ts      Lectura y validación de la hoja de cálculo
+contexts/             Estado compartido y persistencia
+__tests__/            Pruebas del parseo, el escaneo y la persistencia
 ```
 
-La decisión de aprobar, denegar o marcar un duplicado vive en `registerScan`
-(`contexts/FileDataContext.tsx`), separada de la UI y cubierta por pruebas.
+Las reglas viven en `lib/`, sin React ni módulos nativos, para poder probarlas como
+funciones normales. `contexts/FileDataContext.tsx` solo sostiene el estado y lo guarda.

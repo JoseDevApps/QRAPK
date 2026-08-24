@@ -9,66 +9,26 @@ import React, {
   useState,
 } from 'react';
 
-/** A row of the guest list as loaded from the spreadsheet. */
-export type GuestRow = {
-  QRCode: string;
-  Status: string;
-  'QR ID'?: string | number;
-  scannedAt?: string;
-  [column: string]: unknown;
-};
-
-/** A scan of a code that had already been used. */
-export type DuplicateScan = {
-  duplicateQRID: string;
-  qrCode: string;
-  scannedAt: string;
-};
-
-export type ScanResult = 'APPROVED' | 'DENIED' | 'DUPLICATE';
-
-export type ScanOutcome = {
-  result: ScanResult;
-  /** Human-facing id from the `QR ID` column, when the code is known. */
-  qrId: string | null;
-  /** The raw payload that was scanned. */
-  qrCode: string;
-  /** For duplicates: when the code was accepted the first time. */
-  previouslyScannedAt: string | null;
-};
-
-export type Stats = {
-  total: number;
-  scanned: number;
-  pending: number;
-  duplicates: number;
-  /** 0..1 */
-  progress: number;
-};
+import {
+  buildIndex,
+  computeStats,
+  isScanned,
+  migrateDuplicate,
+  migrateRow,
+  normalizeCode,
+  STATUS,
+  type DuplicateScan,
+  type GuestRow,
+  type ScanOutcome,
+  type Stats,
+} from '@/lib/guest';
 
 const STORAGE_KEYS = {
   rows: 'fileData',
   duplicates: 'statedup',
 } as const;
 
-const SCANNED = 'scanned';
 const PERSIST_DEBOUNCE_MS = 400;
-
-/** Excel cells arrive as numbers, dates or padded strings; compare them consistently. */
-export const normalizeCode = (value: unknown): string => String(value ?? '').trim();
-
-const isScanned = (row: GuestRow): boolean =>
-  String(row.Status ?? '').trim().toLowerCase() === SCANNED;
-
-const buildIndex = (rows: GuestRow[]): Map<string, number> => {
-  const index = new Map<string, number>();
-  rows.forEach((row, position) => {
-    const code = normalizeCode(row.QRCode);
-    // First occurrence wins so a duplicated spreadsheet row cannot shadow the original.
-    if (code && !index.has(code)) index.set(code, position);
-  });
-  return index;
-};
 
 type FileDataContextValue = {
   fileData: GuestRow[];
@@ -111,8 +71,14 @@ export const FileDataProvider = ({ children }: { children: React.ReactNode }) =>
           STORAGE_KEYS.duplicates,
         ]);
         if (cancelled) return;
-        if (storedRows) commitRows(JSON.parse(storedRows) as GuestRow[]);
-        if (storedDuplicates) setDuplicates(JSON.parse(storedDuplicates) as DuplicateScan[]);
+        if (storedRows) {
+          commitRows((JSON.parse(storedRows) as Record<string, unknown>[]).map(migrateRow));
+        }
+        if (storedDuplicates) {
+          setDuplicates(
+            (JSON.parse(storedDuplicates) as Record<string, unknown>[]).map(migrateDuplicate),
+          );
+        }
       } catch (error) {
         console.warn('QRPass: could not restore saved data', error);
       } finally {
@@ -151,31 +117,28 @@ export const FileDataProvider = ({ children }: { children: React.ReactNode }) =>
 
   const registerScan = useCallback(
     (rawCode: string): ScanOutcome => {
-      const qrCode = normalizeCode(rawCode);
-      const position = indexRef.current.get(qrCode);
+      const code = normalizeCode(rawCode);
+      const position = indexRef.current.get(code);
 
       if (position === undefined) {
-        return { result: 'DENIED', qrId: null, qrCode, previouslyScannedAt: null };
+        return { result: 'DENIED', id: null, code, previouslyScannedAt: null };
       }
 
       const row = rowsRef.current[position];
-      const qrId = row['QR ID'] === undefined ? null : String(row['QR ID']);
+      const id = row.id === undefined ? null : String(row.id);
       const scannedAt = new Date().toISOString();
 
       if (isScanned(row)) {
         const previouslyScannedAt = typeof row.scannedAt === 'string' ? row.scannedAt : null;
-        setDuplicates((previous) => [
-          ...previous,
-          { duplicateQRID: qrId ?? qrCode, qrCode, scannedAt },
-        ]);
-        return { result: 'DUPLICATE', qrId, qrCode, previouslyScannedAt };
+        setDuplicates((previous) => [...previous, { id: id ?? code, code, scannedAt }]);
+        return { result: 'DUPLICATE', id, code, previouslyScannedAt };
       }
 
       const next = [...rowsRef.current];
-      next[position] = { ...row, Status: SCANNED, scannedAt };
+      next[position] = { ...row, status: STATUS.scanned, scannedAt };
       commitRows(next);
 
-      return { result: 'APPROVED', qrId, qrCode, previouslyScannedAt: null };
+      return { result: 'APPROVED', id, code, previouslyScannedAt: null };
     },
     [commitRows],
   );
@@ -190,17 +153,7 @@ export const FileDataProvider = ({ children }: { children: React.ReactNode }) =>
     }
   }, [commitRows]);
 
-  const stats = useMemo<Stats>(() => {
-    const total = fileData.length;
-    const scanned = fileData.reduce((count, row) => count + (isScanned(row) ? 1 : 0), 0);
-    return {
-      total,
-      scanned,
-      pending: total - scanned,
-      duplicates: duplicates.length,
-      progress: total > 0 ? scanned / total : 0,
-    };
-  }, [fileData, duplicates]);
+  const stats = useMemo(() => computeStats(fileData, duplicates), [fileData, duplicates]);
 
   const value = useMemo<FileDataContextValue>(
     () => ({

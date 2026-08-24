@@ -2,7 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 
-import { FileDataProvider, useFileData, type GuestRow } from '@/contexts/FileDataContext';
+import { FileDataProvider, useFileData } from '@/contexts/FileDataContext';
+import type { GuestRow } from '@/lib/guest';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.mock factories are hoisted above imports.
@@ -10,8 +11,8 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 );
 
 const guests: GuestRow[] = [
-  { QRCode: 'AAA-111', Status: 'available', 'QR ID': 'G-01' },
-  { QRCode: 'BBB-222', Status: 'available', 'QR ID': 'G-02' },
+  { code: 'AAA-111', status: 'available', id: 'G-01' },
+  { code: 'BBB-222', status: 'available', id: 'G-02' },
 ];
 
 const wrapper = ({ children }: { children: ReactNode }) => (
@@ -39,7 +40,7 @@ describe('registerScan', () => {
     });
 
     expect(outcome.result).toBe('APPROVED');
-    expect(outcome.qrId).toBe('G-01');
+    expect(outcome.id).toBe('G-01');
     expect(result.current.stats.scanned).toBe(1);
     expect(result.current.stats.pending).toBe(1);
   });
@@ -53,7 +54,7 @@ describe('registerScan', () => {
     });
 
     expect(outcome.result).toBe('DENIED');
-    expect(outcome.qrId).toBeNull();
+    expect(outcome.id).toBeNull();
     expect(result.current.stats.scanned).toBe(0);
   });
 
@@ -101,6 +102,36 @@ describe('persistence', () => {
     await waitFor(async () =>
       expect(JSON.parse((await AsyncStorage.getItem('fileData')) ?? '[]')).toHaveLength(2),
     );
+  });
+
+  // Releases before 3.0 stored `QRCode` / `Status` / `QR ID`. Reading those
+  // unchanged would leave every code unindexed and deny every guest.
+  it('migrates a guest list saved under the pre-3.0 column names', async () => {
+    await AsyncStorage.setItem(
+      'fileData',
+      JSON.stringify([
+        { QRCode: 'AAA-111', Status: 'scanned', 'QR ID': 'G-01', scannedAt: '2026-08-19T10:00:00.000Z' },
+        { QRCode: 'BBB-222', Status: 'available', 'QR ID': 'G-02', Table: 4 },
+      ]),
+    );
+    await AsyncStorage.setItem(
+      'statedup',
+      JSON.stringify([{ duplicateQRID: 'G-01', qrCode: 'AAA-111', scannedAt: '2026-08-19T11:00:00.000Z' }]),
+    );
+
+    const { result } = await renderHook(() => useFileData(), { wrapper });
+    await waitFor(() => expect(result.current.isHydrated).toBe(true));
+
+    expect(result.current.fileData[0]).toMatchObject({ code: 'AAA-111', status: 'scanned', id: 'G-01' });
+    // Columns the app does not own survive the rewrite.
+    expect(result.current.fileData[1].Table).toBe(4);
+    expect(result.current.duplicates[0]).toMatchObject({ id: 'G-01', code: 'AAA-111' });
+
+    let outcome!: ReturnType<typeof result.current.registerScan>;
+    await act(() => {
+      outcome = result.current.registerScan('BBB-222');
+    });
+    expect(outcome.result).toBe('APPROVED');
   });
 
   it('clears both the guest list and the scan history', async () => {

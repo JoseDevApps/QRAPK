@@ -9,7 +9,8 @@ import * as XLSX from 'xlsx';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { ProgressBar } from '@/components/ui/ProgressBar';
 import { Colors, FontSizes, Fonts, Radius, Spacing } from '@/constants/Theme';
-import { useFileData, type DuplicateScan } from '@/contexts/FileDataContext';
+import { useFileData } from '@/contexts/FileDataContext';
+import type { DuplicateScan } from '@/lib/guest';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -58,7 +59,7 @@ export default function ReportScreen() {
           recentDuplicates.length > 0
             ? recentDuplicates
             : // json_to_sheet on an empty array produces a sheet with no header row.
-              [{ duplicateQRID: '', qrCode: '', scannedAt: '' }],
+              [{ id: '', code: '', scannedAt: '' }],
         ),
         'Duplicates',
       );
@@ -113,7 +114,7 @@ export default function ReportScreen() {
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <FlatList
         data={recentDuplicates}
-        keyExtractor={(item, index) => `${item.duplicateQRID}-${item.scannedAt}-${index}`}
+        keyExtractor={(item, index) => `${item.id}-${item.scannedAt}-${index}`}
         contentContainerStyle={[
           styles.list,
           { paddingBottom: insets.bottom + Spacing.xxl },
@@ -176,9 +177,9 @@ function DuplicateRow({ item }: { item: DuplicateScan }) {
   return (
     <View style={styles.row}>
       <View style={styles.rowMain}>
-        <Text style={styles.rowTitle}>ID {item.duplicateQRID || 'Unknown'}</Text>
+        <Text style={styles.rowTitle}>ID {item.id || 'Unknown'}</Text>
         <Text style={styles.rowCode} numberOfLines={1} ellipsizeMode="middle">
-          {item.qrCode}
+          {item.code}
         </Text>
       </View>
       <Text style={styles.rowTime}>{formatTimestamp(item.scannedAt)}</Text>

@@ -2,7 +2,7 @@
   "expo": {
     "name": "QRPass",
     "slug": "QRPass",
-    "version": "2.1.0",
+    "version": "3.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/adaptive-icon.png",
     "scheme": [
@@ -21,7 +21,7 @@
     },
     "android": {
       "package": "com.lionhard.myapp",
-      "versionCode": 2,
+      "versionCode": 3,
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": true,
       "permissions": [

@@ -18,10 +18,9 @@ import * as XLSX from 'xlsx';
 import { IconSymbol } from '@/components/ui/IconSymbol';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { Colors, FontSizes, Fonts, Radius, Spacing } from '@/constants/Theme';
-import { normalizeCode, useFileData, type GuestRow } from '@/contexts/FileDataContext';
-
-/** Columns the spreadsheet must provide for the scanner to work. */
-const REQUIRED_COLUMNS = ['QRCode', 'Status'] as const;
+import { useFileData } from '@/contexts/FileDataContext';
+import type { GuestRow } from '@/lib/guest';
+import { isParseError, parseGuestRows, type ParseError } from '@/lib/guestList';
 
 const ACCEPTED_TYPES = [
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', // .xlsx
@@ -29,8 +28,6 @@ const ACCEPTED_TYPES = [
   'text/csv',
   'text/comma-separated-values',
 ];
-
-type ParseError = { title: string; detail: string };
 
 /** Reads the picked file and returns its rows, or an explanation of what is wrong. */
 async function readGuestList(uri: string): Promise<GuestRow[] | ParseError> {
@@ -48,32 +45,7 @@ async function readGuestList(uri: string): Promise<GuestRow[] | ParseError> {
     defval: '',
   });
 
-  if (rows.length === 0) {
-    return {
-      title: 'No rows found',
-      detail: `Sheet "${sheetName}" has a header but no data rows.`,
-    };
-  }
-
-  const headers = Object.keys(rows[0]);
-  const missing = REQUIRED_COLUMNS.filter((column) => !headers.includes(column));
-  if (missing.length > 0) {
-    return {
-      title: 'Missing columns',
-      detail: `Add ${missing.join(' and ')} to your sheet. Found: ${headers.join(', ') || '(none)'}.`,
-    };
-  }
-
-  const usable = rows.filter((row) => normalizeCode(row.QRCode) !== '');
-  if (usable.length === 0) {
-    return { title: 'No QR codes', detail: 'Every row has an empty QRCode cell.' };
-  }
-
-  return usable.map((row) => ({
-    ...row,
-    QRCode: normalizeCode(row.QRCode),
-    Status: String(row.Status ?? '').trim() || 'available',
-  })) as GuestRow[];
+  return parseGuestRows(rows);
 }
 
 export default function LoadScreen() {
@@ -103,7 +75,7 @@ export default function LoadScreen() {
       setIsLoading(true);
       const parsed = await readGuestList(asset.uri);
 
-      if (!Array.isArray(parsed)) {
+      if (isParseError(parsed)) {
         setError(parsed);
         return;
       }
@@ -174,7 +146,7 @@ export default function LoadScreen() {
             <>
               <Text style={styles.statusTitle}>No guest list yet</Text>
               <Text style={styles.statusHint}>
-                Load a spreadsheet with a QRCode and a Status column to start scanning.
+                Load a spreadsheet with a code and a status column to start scanning.
               </Text>
             </>
           )}
@@ -250,11 +222,12 @@ function HelpModal({ visible, onClose }: { visible: boolean; onClose: () => void
           <Text style={styles.modalTitle}>How it works</Text>
           <Text style={styles.modalBody}>
             1. Prepare an .xlsx, .xls or .csv file with one row per guest.{'\n\n'}
-            2. It must contain a <Text style={styles.code}>QRCode</Text> column with the code
-            printed on each pass, and a <Text style={styles.code}>Status</Text> column set to
+            2. It must contain a <Text style={styles.code}>code</Text> column with the code
+            printed on each pass, and a <Text style={styles.code}>status</Text> column set to
             <Text style={styles.code}> available</Text>.{'\n\n'}
-            3. An optional <Text style={styles.code}>QR ID</Text> column is shown on screen when a
-            pass is scanned, so staff can recognise the guest.{'\n\n'}
+            3. An optional <Text style={styles.code}>id</Text> column is shown on screen when a
+            pass is scanned, so staff can recognise the guest. Column names are not
+            case-sensitive.{'\n\n'}
             4. Scans are saved on the device as you go, so you can close the app and continue later.
             Export the result from the Report tab.
           </Text>

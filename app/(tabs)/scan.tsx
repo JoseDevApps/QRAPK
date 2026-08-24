@@ -11,7 +11,8 @@ import Overlay from '@/components/Overlay';
 import { IconSymbol, type IconSymbolName } from '@/components/ui/IconSymbol';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { Colors, FontSizes, Fonts, Radius, ResultColors, Spacing } from '@/constants/Theme';
-import { useFileData, type ScanOutcome } from '@/contexts/FileDataContext';
+import { useFileData } from '@/contexts/FileDataContext';
+import type { ScanOutcome } from '@/lib/guest';
 
 /** How long a result stays on screen before the scanner re-arms itself. */
 const RESULT_DURATION_MS = 2200;
@@ -225,10 +226,10 @@ function ResultSheet({
 
         <Text style={[styles.resultTitle, { color: tint }]}>{title}</Text>
 
-        {outcome.qrId && <Text style={styles.resultId}>ID {outcome.qrId}</Text>}
+        {outcome.id && <Text style={styles.resultId}>ID {outcome.id}</Text>}
 
         <Text style={styles.resultCode} numberOfLines={2} ellipsizeMode="middle">
-          {outcome.qrCode}
+          {outcome.code}
         </Text>
 
         {outcome.result === 'DUPLICATE' && outcome.previouslyScannedAt && (
