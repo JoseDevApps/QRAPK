@@ -81,6 +81,16 @@ def enableMinifyInReleaseBuilds = (findProperty('android.enableMinifyInReleaseBu
  */
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
+// qrpass:release-signing — see plugins/withReleaseSigning.js
+// Set these in ~/.gradle/gradle.properties or the environment to sign a local
+// release build with your own keystore. Without them the release build falls
+// back to the debug keystore, which must never be distributed.
+def releaseStoreFile = findProperty('QRPASS_UPLOAD_STORE_FILE') ?: System.getenv('QRPASS_UPLOAD_STORE_FILE')
+def releaseStorePassword = findProperty('QRPASS_UPLOAD_STORE_PASSWORD') ?: System.getenv('QRPASS_UPLOAD_STORE_PASSWORD')
+def releaseKeyAlias = findProperty('QRPASS_UPLOAD_KEY_ALIAS') ?: System.getenv('QRPASS_UPLOAD_KEY_ALIAS')
+def releaseKeyPassword = findProperty('QRPASS_UPLOAD_KEY_PASSWORD') ?: System.getenv('QRPASS_UPLOAD_KEY_PASSWORD')
+def hasReleaseKeystore = releaseStoreFile != null && !releaseStoreFile.toString().isEmpty()
+
 android {
     ndkVersion rootProject.ext.ndkVersion
 
@@ -104,15 +114,23 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        release {
+            if (hasReleaseKeystore) {
+                storeFile file(releaseStoreFile)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            // Your own keystore when QRPASS_UPLOAD_STORE_FILE is set, otherwise the
+            // debug keystore — fine for testing, never for a build you hand out.
+            signingConfig(hasReleaseKeystore ? signingConfigs.release : signingConfigs.debug)
             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
             shrinkResources enableShrinkResources.toBoolean()
             minifyEnabled enableMinifyInReleaseBuilds

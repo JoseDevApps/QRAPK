@@ -58,9 +58,34 @@ En local, con el Android SDK instalado:
 cd android && ./gradlew assembleRelease
 ```
 
-> El perfil de release de Gradle usa el `debug.keystore` de la plantilla de Expo.
-> Sirve para pruebas, pero un APK distribuible debe firmarse con tu propio
-> keystore; EAS lo hace por ti en los perfiles de arriba.
+### Firmar un release local
+
+Sin configurar nada, el release local se firma con el `debug.keystore` de la
+plantilla: sirve para probar, pero **no se puede distribuir**. Para firmarlo con
+tu propio keystore, generá uno una vez:
+
+```bash
+keytool -genkeypair -v -storetype PKCS12 \
+  -keystore ~/qrpass-upload.keystore \
+  -alias qrpass -keyalg RSA -keysize 2048 -validity 10000
+```
+
+y declaralo en `~/.gradle/gradle.properties` (fuera del repo, nunca versionado):
+
+```properties
+QRPASS_UPLOAD_STORE_FILE=/ruta/absoluta/qrpass-upload.keystore
+QRPASS_UPLOAD_STORE_PASSWORD=…
+QRPASS_UPLOAD_KEY_ALIAS=qrpass
+QRPASS_UPLOAD_KEY_PASSWORD=…
+```
+
+También funcionan como variables de entorno con los mismos nombres. Si están
+presentes, `assembleRelease` firma con tu keystore; si no, vuelve al de debug.
+
+Esto lo inyecta `plugins/withReleaseSigning.js` durante el prebuild, así que
+sobrevive a `npm run prebuild`. En EAS no interviene: EAS agrega su propio
+`eas-build-inject-android-credentials.gradle` al final de `build.gradle` y su
+firma gana sobre esta.
 
 ## Formato del archivo de invitados
 
@@ -99,6 +124,7 @@ constants/Theme.ts    Colores, espaciados y tipografía
 lib/guest.ts          Modelo de datos y reglas puras (índice, stats, migración)
 lib/guestList.ts      Lectura y validación de la hoja de cálculo
 contexts/             Estado compartido y persistencia
+plugins/              Config plugins de Expo (firma de release)
 __tests__/            Pruebas del parseo, el escaneo y la persistencia
 ```
 
