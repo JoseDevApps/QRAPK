@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "QRPass",
-    "slug": "QRPass",
+    "slug": "my-app",
     "version": "3.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/adaptive-icon.png",

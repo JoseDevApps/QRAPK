@@ -30,7 +30,7 @@
         <data android:scheme="qrpass"/>
         <data android:scheme="myapp"/>
         <data android:scheme="com.lionhard.myapp"/>
-        <data android:scheme="exp+qrpass"/>
+        <data android:scheme="exp+my-app"/>
       </intent-filter>
     </activity>
   </application>
