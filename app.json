@@ -21,7 +21,7 @@
     },
     "android": {
       "package": "com.lionhard.myapp",
-      "versionCode": 3,
+      "versionCode": 15,
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": true,
       "permissions": [
